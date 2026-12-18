@@ -1036,8 +1036,10 @@ function sumRows(ym){
     let inv=0,cur=0; pf.forEach(x=>{inv+=x.qty*x.cost;cur+=x.qty*((x.cur!=null&&x.cur!=='')?+x.cur:+x.cost);});
     const sells=ym==='all'?rl:rl.filter(r=>String(r.date||'').slice(0,7)===ym);
     const realM=sells.reduce((a,r)=>a+(r.sell-r.cost)*r.qty,0);
+    const realT=rl.reduce((a,r)=>a+((+r.qty===0)?(+r.pnl||0):(r.sell-r.cost)*r.qty),0);
+    const unpl=cur-inv, netpl=unpl+realT;
     const alloc=state[p.id].capital||0; const capBase=alloc>0?alloc:inv; const tgt=0.07*capBase;
-    return {p,inv,cur,unpl:cur-inv,roi:inv?((cur-inv)/inv*100):0,realM,tgt,inc:realM>0?0.05*realM:0,remain:Math.max(0,tgt-realM),pos:pf.length};
+    return {p,inv,cur,unpl,roi:inv?((cur-inv)/inv*100):0,realM,realT,netpl,totret:inv?(netpl/inv*100):0,tgt,inc:realM>0?0.05*realM:0,remain:Math.max(0,tgt-realM),pos:pf.length};
   });
 }
 function renderSummary(){
@@ -1054,21 +1056,28 @@ function renderSummary(){
       <td class="${cls(r.unpl)}">${r.unpl>=0?'+':''}${money0(sym,r.unpl)}</td>
       <td class="${cls(r.roi)}">${r.roi>=0?'+':''}${r.roi.toFixed(1)}%</td>
       <td class="${cls(r.realM)}">${r.realM>=0?'+':''}${money0(sym,r.realM)}</td>
+      <td class="${cls(r.realT)}">${r.realT>=0?'+':''}${money0(sym,r.realT)}</td>
+      <td class="${cls(r.netpl)}" style="font-weight:700">${r.netpl>=0?'+':''}${money0(sym,r.netpl)}</td>
+      <td class="${cls(r.totret)}" style="font-weight:700">${r.totret>=0?'+':''}${r.totret.toFixed(1)}%</td>
       <td>${money0(sym,r.tgt)}</td>
       <td style="color:var(--gold)">${money0(sym,r.remain)}</td>
       <td class="up">${money0(sym,r.inc)}</td>
       <td>${r.pos}</td></tr>`;
   }).join('');
   // currency subtotals
-  const byC={}; rows.forEach(r=>{const c=r.p.ccy; byC[c]=byC[c]||{sym:r.p.sym,inv:0,cur:0,real:0}; byC[c].inv+=r.inv;byC[c].cur+=r.cur;byC[c].real+=r.realM;});
-  const subs=Object.entries(byC).map(([c,v])=>{const roi=v.inv?((v.cur-v.inv)/v.inv*100):0;
+  const byC={}; rows.forEach(r=>{const c=r.p.ccy; byC[c]=byC[c]||{sym:r.p.sym,inv:0,cur:0,real:0,realT:0}; byC[c].inv+=r.inv;byC[c].cur+=r.cur;byC[c].real+=r.realM;byC[c].realT+=r.realT;});
+  const subs=Object.entries(byC).map(([c,v])=>{const roi=v.inv?((v.cur-v.inv)/v.inv*100):0; const net=(v.cur-v.inv)+v.realT; const tr=v.inv?(net/v.inv*100):0;
     return `<tr style="background:#1b2735;font-weight:700">
     <td class="l">TOTAL</td><td class="l">${c}</td><td>${v.sym} ${Math.round(v.inv).toLocaleString()}</td><td>${v.sym} ${Math.round(v.cur).toLocaleString()}</td>
     <td class="${cls(v.cur-v.inv)}">${(v.cur-v.inv)>=0?'+':''}${v.sym} ${Math.round(v.cur-v.inv).toLocaleString()}</td>
     <td class="${cls(roi)}">${roi>=0?'+':''}${roi.toFixed(1)}%</td>
-    <td class="${cls(v.real)}">${v.real>=0?'+':''}${v.sym} ${Math.round(v.real).toLocaleString()}</td><td colspan="4"></td></tr>`;}).join('');
-  $('sumTable').innerHTML=`<table style="min-width:880px"><thead><tr>
-    <th class="l">Platform</th><th class="l">Ccy</th><th>Invested</th><th>Current</th><th>Unrealized</th><th>ROI %</th><th>Realized (mo)</th><th>7% Target</th><th>Remaining</th><th>Incentive</th><th>Pos</th>
+    <td class="${cls(v.real)}">${v.real>=0?'+':''}${v.sym} ${Math.round(v.real).toLocaleString()}</td>
+    <td class="${cls(v.realT)}">${v.realT>=0?'+':''}${v.sym} ${Math.round(v.realT).toLocaleString()}</td>
+    <td class="${cls(net)}">${net>=0?'+':''}${v.sym} ${Math.round(net).toLocaleString()}</td>
+    <td class="${cls(tr)}">${tr>=0?'+':''}${tr.toFixed(1)}%</td>
+    <td colspan="4"></td></tr>`;}).join('');
+  $('sumTable').innerHTML=`<table style="min-width:1160px"><thead><tr>
+    <th class="l">Platform</th><th class="l">Ccy</th><th>Invested</th><th>Current</th><th>Unrealized</th><th>ROI %</th><th>Realized (mo)</th><th>Realized (Tot)</th><th>Net P/L</th><th>Total Ret %</th><th>7% Target</th><th>Remaining</th><th>Incentive</th><th>Pos</th>
     </tr></thead><tbody>${body}${subs}</tbody></table>`;
   renderGap(rows); renderProfitReady();
 }
@@ -1111,15 +1120,22 @@ function generateSummaryPDF(ym){
     <td style="text-align:right;color:${g(r.unpl)}">${r.unpl>=0?'+':''}${f(r.p.sym,r.unpl)}</td>
     <td style="text-align:right;color:${g(r.roi)}">${r.roi>=0?'+':''}${r.roi.toFixed(1)}%</td>
     <td style="text-align:right;color:${g(r.realM)}">${r.realM>=0?'+':''}${f(r.p.sym,r.realM)}</td>
+    <td style="text-align:right;color:${g(r.realT)}">${r.realT>=0?'+':''}${f(r.p.sym,r.realT)}</td>
+    <td style="text-align:right;color:${g(r.netpl)};font-weight:700">${r.netpl>=0?'+':''}${f(r.p.sym,r.netpl)}</td>
+    <td style="text-align:right;color:${g(r.totret)};font-weight:700">${r.totret>=0?'+':''}${r.totret.toFixed(1)}%</td>
     <td style="text-align:right">${f(r.p.sym,r.tgt)}</td><td style="text-align:right;color:#c79a2e">${f(r.p.sym,r.remain)}</td>
     <td style="text-align:right;color:#1a7f37">${f(r.p.sym,r.inc)}</td><td style="text-align:right">${r.pos}</td></tr>`).join('');
-  const byC={}; rows.forEach(r=>{const c=r.p.ccy;byC[c]=byC[c]||{sym:r.p.sym,inv:0,cur:0,real:0};byC[c].inv+=r.inv;byC[c].cur+=r.cur;byC[c].real+=r.realM;});
-  const subs=Object.entries(byC).map(([c,v])=>{const roi=v.inv?((v.cur-v.inv)/v.inv*100):0;
+  const byC={}; rows.forEach(r=>{const c=r.p.ccy;byC[c]=byC[c]||{sym:r.p.sym,inv:0,cur:0,real:0,realT:0};byC[c].inv+=r.inv;byC[c].cur+=r.cur;byC[c].real+=r.realM;byC[c].realT+=r.realT;});
+  const subs=Object.entries(byC).map(([c,v])=>{const roi=v.inv?((v.cur-v.inv)/v.inv*100):0; const net=(v.cur-v.inv)+v.realT; const tr=v.inv?(net/v.inv*100):0;
     return `<tr style="background:#eef2f7;font-weight:700"><td>TOTAL (${c})</td><td>${c}</td>
     <td style="text-align:right">${v.sym} ${Math.round(v.inv).toLocaleString()}</td><td style="text-align:right">${v.sym} ${Math.round(v.cur).toLocaleString()}</td>
     <td style="text-align:right;color:${g(v.cur-v.inv)}">${(v.cur-v.inv)>=0?'+':''}${v.sym} ${Math.round(v.cur-v.inv).toLocaleString()}</td>
     <td style="text-align:right;color:${g(roi)}">${roi>=0?'+':''}${roi.toFixed(1)}%</td>
-    <td style="text-align:right;color:${g(v.real)}">${v.real>=0?'+':''}${v.sym} ${Math.round(v.real).toLocaleString()}</td><td colspan="4"></td></tr>`;}).join('');
+    <td style="text-align:right;color:${g(v.real)}">${v.real>=0?'+':''}${v.sym} ${Math.round(v.real).toLocaleString()}</td>
+    <td style="text-align:right;color:${g(v.realT)}">${v.realT>=0?'+':''}${v.sym} ${Math.round(v.realT).toLocaleString()}</td>
+    <td style="text-align:right;color:${g(net)};font-weight:700">${net>=0?'+':''}${v.sym} ${Math.round(net).toLocaleString()}</td>
+    <td style="text-align:right;color:${g(tr)};font-weight:700">${tr>=0?'+':''}${tr.toFixed(1)}%</td>
+    <td colspan="4"></td></tr>`;}).join('');
   const w=window.open('','_blank'); if(!w){alert('Popup allow karein');return;}
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>All-Platforms Summary ${ym}</title><style>
     body{font-family:'Segoe UI',Arial;color:#1a1a1a;padding:26px 32px;font-size:12.5px}h1{color:#1a3d6d;font-size:20px;margin:0}
@@ -1128,9 +1144,9 @@ function generateSummaryPDF(ym){
     .foot{color:#999;font-size:10px;margin-top:18px;border-top:1px solid #e2e2e2;padding-top:7px}</style></head><body>
     <h1>Master Portfolio — All-Platforms Summary</h1>
     <div class="sub">Month: <b>${mLabel(ym)}</b> · Generated ${now.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}</div>
-    <table><thead><tr><th>Platform</th><th>Ccy</th><th style="text-align:right">Invested</th><th style="text-align:right">Current</th><th style="text-align:right">Unrealized</th><th style="text-align:right">ROI %</th><th style="text-align:right">Realized (mo)</th><th style="text-align:right">7% Target</th><th style="text-align:right">Remaining</th><th style="text-align:right">Incentive</th><th style="text-align:right">Pos</th></tr></thead>
+    <table><thead><tr><th>Platform</th><th>Ccy</th><th style="text-align:right">Invested</th><th style="text-align:right">Current</th><th style="text-align:right">Unrealized</th><th style="text-align:right">ROI %</th><th style="text-align:right">Realized (mo)</th><th style="text-align:right">Realized (Tot)</th><th style="text-align:right">Net P/L</th><th style="text-align:right">Total Ret %</th><th style="text-align:right">7% Target</th><th style="text-align:right">Remaining</th><th style="text-align:right">Incentive</th><th style="text-align:right">Pos</th></tr></thead>
     <tbody>${body}${subs}</tbody></table>
-    <div class="foot">Har platform apni currency mein. Realized = booked profit · Incentive = 5% of realized · Target = 7% of allocated capital (boss) — ya invested agar capital set nahi. Informational only, not investment advice.</div>
+    <div class="foot">Har platform apni currency mein. ROI % = sirf unrealized (paper). Realized (Tot) = all-time booked profit. Net P/L = Unrealized + Realized. Total Ret % = Net P/L ÷ Invested — asal performance. Incentive = 5% of realized · Target = 7% of allocated capital. Informational only, not investment advice.</div>
   </body></html>`);
   w.document.close(); w.focus(); setTimeout(()=>{try{w.print();}catch(e){}},500);
 }
